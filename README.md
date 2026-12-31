@@ -1,44 +1,38 @@
 # ML/DL Inference as a Dockerized REST API
 ### Instruction to follow
 
-* Install Docker engine.
 * Add the files/folders required only for inference in src directory
-
-* Use request.form to access inputs from the request
-* Make sure request.form has reqId
-* Save or Dump inputs in src/data/input with filename as {reqId}-input.json
-* If the request body are files then dump those files in src/data/input with reqId as prefix along with filebane
-* If you need to access the input files(i.e. in the code file) then retrieve them from src/data/input
-* To access other inputs in main function, get reqId using:
-```
-reqId=request.form.get('reqId')
-```
-then access via {reqId}-input.json
-
-
+* api.py should only contain handling of missing inputs, calling of main inference function.
 * Add the model checkpoints in src/checkpoints dir
-* Make sure your checkpoints are saved as torch.save(model.state_dict())
 * If the code downloads any pre-trained models, please let us know.
+* If your inputs are strings:
+    * Use request.form to get the inputs (which also includes reqId) and access them the same way in the main inference function.
+        For example: reqId=request.form.get('reqId')
+* If your inputs are files:
+    * Use request.files to get the file inputs and request.form to get the reqId.
+    * Create a directory named reqId in src/data/input and dump the inputs in this folder.
+    * To access the inputs from the main inference function use the reqId.
 
+* If the inference is a success, then delete the input files and also the intermediate files created during the inference (if any).
+* If the inference is a failure, then:
+    * For strings: 
+        * Store the inputs in a {reqId}_log.json file in src/data/input directory.
+        * Add a key named error and write the reason for the failure (Error) in the json file.
 
-* Generate a yaml file with your conda environment from dgx with the command:
-```
-conda env export > environment.yaml
-```
-* Make sure the yaml file contains packages required only for inference
+    * For files: Do not delete the files and create a log file and write the reason for the failure (Error) in it.
 
+### Environment
+
+* Make sure the environment.yaml file contains packages required only for inference.
 * Add the packages that are hard to install with the installation commands in additional-softwares.sh
-
 * Rename the filenames and environment names in Dockerfile.
 
-* Rename the function(main) in api.py with your main inference function.
-
+### Exception handling
 
 * Raise all the possible Exceptions and catch them in api.py
 * Raise the Exceptions so the users should be able to understand the error and rectify it 
 
-* Make sure to rename the files/folders in api.py whereever required.
-* Do not have any nested json as output
+
 * Run api.py with the above changes:
 ```
 gunicorn api:app -b 0.0.0.0:5000 --workers=1 --threads=5  --access-logfile -
@@ -54,6 +48,8 @@ gunicorn api:app -b 0.0.0.0:5000 --workers=1 --threads=5  --access-logfile -
 
     docker run --gpus all -p 5000:5000 <image-name> (If your PC has GPU)
 ```
+
+### Testing
 
 #### Test the /hi endpoint
 * Use Python’s requests library to send an HTTP POST (with an empty JSON body) to your service and print the result:

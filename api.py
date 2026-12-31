@@ -13,75 +13,85 @@ UPLOAD_FOLDER = 'src/data/input'  # Folder where files will be uploaded
 @app.route('/score', methods=['POST'])
 def score() -> Response:
     reqId=None
+    error_message = None
+    success=False
 
     try:
 
-        ## If your inputs are not files
+        ## If your inputs are strings
 
         data = request.form
+
+        reqId = request.form.get('reqId')
 
         required_fields=['reqId','field1', 'field2', 'field3']  # Do not remove reqId and replace with your actual request body names
 
         missing_fields = [field for field in required_fields if field not in request.form]
+
         if missing_fields:
+            success=True
             raise ValueError(f"Missing fields in form data: {', '.join(missing_fields)}")
         
-        reqId = request.form.get('reqId')
         
-        with open(f"src/data/input/{reqId}-input.json", "w") as f:
-            json.dump(data, f)
 
+        
         ## If your inputs also includes files, you can use the below code
+
+        reqId = request.form.get('reqId')
 
         data = request.files
         if 'reqId' not in request.form:
+            success=True
             raise ValueError ("Missing reqId in form data")
-
-        reqId = request.form.get('reqId')
 
         values=['file1', 'file2', 'file3']  # Replace with your actual file names
         for value in values:
             if value not in data:
-                raise ValueError (f"Missing {value} in form data")
+                success=True
+                raise ValueError (f"Missing {value}")
         
         # Create a json object to store file names to access the files for inference
-        json_data = {}
-        file_paths = []
+
+        input_folder = os.path.join(UPLOAD_FOLDER, reqId)
+        os.makedirs(input_folder, exist_ok=True)
+
         for value in values:
             file = request.files[value]
             if file: 
-                json_data[value] = reqId+'_'+file.filename
-                file_path = os.path.join(UPLOAD_FOLDER, reqId+'_'+file.filename)
-                file_paths.append(file_path)
+                file_path = os.path.join(input_folder , file.filename)
                 file.save(file_path)
-            else:
-                raise ValueError (f"Missing {value} in form data")
             
-        with open(f"src/data/input/{reqId}_input.json", "w") as f:
-            json.dump(json_data, f)
-
         result=main() 
+        if result is not None:
+            success=True
 
         return jsonify({"message": "Inference completed successfully", "output": result}), 200
 
     except ValueError as e:
         traceback.print_exc()
+        error_message = str(e)
+        return jsonify({"message":"Inference failed","error": f"{e}"}), 500
+
+    except Exception as e:
+        traceback.print_exc()
+        error_message = str(e)
         return jsonify({"message":"Inference failed","error": f"{e}"}), 500
     
     finally:
-        if len(os.listdir(UPLOAD_FOLDER)) > 0:
-            for file in os.listdir(UPLOAD_FOLDER):
-                if os.path.isfile(os.path.join(UPLOAD_FOLDER, file)):
-                    if file.startswith(reqId+'_'):
-                        file_path = os.path.join(UPLOAD_FOLDER, file)
-                        if os.path.exists(file_path):
-                            os.remove(file_path)
+        if reqId and success:
+            input_folder = os.path.join(UPLOAD_FOLDER, reqId)
+            if os.path.exists(input_folder):
+                shutil.rmtree(input_folder)
+        if not success:
+            log_file=f"src/data/input/{reqId}/error.json"
+            if not request.files:
+                inputs=request.form.to_dict()
+            with open(log_file, "w") as f:
+                if inputs:
+                    json.dump({"error": error_message, "inputs": inputs}, f)
                 else:
-                    if file.startswith(reqId+'_'):
-                        dir_path = os.path.join(UPLOAD_FOLDER, file)
-                        if os.path.exists(dir_path):
-                            shutil.rmtree(dir_path)
-                            
+                    json.dump({"error": error_message}, f)
+    
 
 @app.route('/health/<sample>', methods=['GET'])
 def samplescore(sample) -> Response:
